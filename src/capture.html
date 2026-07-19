@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Thusfar — capture</title>
+    <link rel="stylesheet" href="styles.css" />
+  </head>
+  <body class="capture-body">
+    <div id="capture-root" class="capture">
+      <div id="late-banner" class="late-banner hidden">
+        Looks like this session ended unexpectedly — jot down where you were while
+        it's fresh.
+      </div>
+
+      <header class="capture-head">
+        <div id="cap-art" class="cap-art"></div>
+        <div>
+          <div class="cap-eyebrow">Where were you?</div>
+          <h1 id="cap-name">—</h1>
+          <div id="cap-context" class="cap-context"></div>
+        </div>
+      </header>
+
+      <div class="capture-fields">
+        <label class="field-primary">
+          <span class="flabel">In a line…</span>
+          <input id="cap-oneline" type="text" autocomplete="off"
+                 placeholder="Mid-way through the mountain temple, low on potions." />
+        </label>
+
+        <button id="toggle-detail" class="link-btn" type="button">＋ Add structured detail</button>
+
+        <div id="detail" class="detail hidden">
+          <label><span class="flabel">Where am I?</span>
+            <textarea id="cap-where" rows="2" placeholder="What's happening right now in the game."></textarea>
+          </label>
+          <label><span class="flabel">What's next?</span>
+            <textarea id="cap-next" rows="2" placeholder="The very next thing you meant to do."></textarea>
+          </label>
+          <label><span class="flabel">Don't forget</span>
+            <textarea id="cap-forget" rows="2" placeholder="A detail future-you will thank you for."></textarea>
+          </label>
+        </div>
+      </div>
+
+      <footer class="capture-foot">
+        <button id="cap-skip" class="ghost">Skip</button>
+        <div class="foot-right">
+          <span id="cap-remaining" class="muted"></span>
+          <button id="cap-save" class="accent-btn">Save recap</button>
+        </div>
+      </footer>
+      <div class="capture-hint muted">Ctrl+Enter to save · Esc to skip</div>
+    </div>
+
+    <script src="capture.js"></script>
+  </body>
+</html>

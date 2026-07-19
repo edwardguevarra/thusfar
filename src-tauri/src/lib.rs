@@ -1,14 +1,16 @@
-//! Thusfar application core (Phase 1).
+//! Thusfar application core.
 //!
-//! Wires together the store, the tray, autostart-on-login, and the background
-//! window behaviour. The process watcher, capture prompt, Steam reader and IGDB
-//! enrichment described in the spec sit on top of this in later phases — Phase 1
-//! is the skeleton that makes them possible: an always-running tray app with a
-//! working local store.
+//! Wires together the store, the tray, autostart-on-login, the background window
+//! behaviour, the Steam library refresh (§7), the process watcher (§8), crash
+//! recovery (§9), the capture prompt (§10), and IGDB enrichment (§13). Everything
+//! communicates only through the store (§5).
 
+pub mod capture;
 pub mod commands;
+pub mod enrich;
 pub mod steam_sync;
 pub mod tray;
+pub mod watcher;
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
@@ -21,9 +23,10 @@ use thusfar_core::Db;
 /// Shared application state, managed by Tauri and accessed from commands + tray.
 pub struct AppState {
     pub db: Db,
-    /// Whether the (Phase-3) process watcher is active. The flag is real now so
-    /// the tray + UI pause/resume control works the moment the watcher lands.
+    /// Whether the process watcher is active (tray/UI pause-resume, §14).
     watching: AtomicBool,
+    /// Pending capture prompts, shown one at a time (§10).
+    pub capture: capture::CaptureQueue,
 }
 
 impl AppState {
@@ -58,25 +61,11 @@ pub fn run() {
             let path = db_path(handle)?;
             let store = Db::open(&path)?;
 
-            // 2. Crash-recovery probe (§9). Phase 1 logs orphaned in-progress
-            //    sessions; the late-recap prompt that clears them is a later phase.
-            match store.orphaned_in_progress() {
-                Ok(orphans) if !orphans.is_empty() => {
-                    eprintln!(
-                        "[thusfar] crash recovery: {} in-progress session(s) found from a \
-                         previous run; late-recap prompt arrives in a later phase.",
-                        orphans.len()
-                    );
-                }
-                Ok(_) => {}
-                Err(e) => eprintln!("[thusfar] crash-recovery probe failed: {e}"),
-            }
-
             app.manage(AppState {
                 db: store,
                 // Watching defaults on — the app's whole point is to be watching.
-                // (The watcher itself is Phase 3; the flag is honoured now.)
                 watching: AtomicBool::new(true),
+                capture: capture::CaptureQueue::default(),
             });
 
             // 3. Enable launch-on-login unless the user has turned it off before.
@@ -95,23 +84,28 @@ pub fn run() {
             tray::build(handle)?;
 
             // 5. Steam library refresh (§7 step 4): once on startup, then every
-            //    few minutes so newly installed games appear. Runs on its own
-            //    thread with blocking disk IO — never touches the UI thread.
+            //    few minutes so newly installed games appear. Own thread, blocking
+            //    disk IO — never touches the UI thread.
             let bg = handle.clone();
             std::thread::spawn(move || loop {
                 {
                     let outcome = steam_sync::refresh(&bg.state::<AppState>().db);
-                    if !outcome.steam_found {
-                        eprintln!("[thusfar] steam: no install found; manual logging only.");
-                    } else {
+                    if outcome.steam_found {
                         eprintln!(
                             "[thusfar] steam: discovered {}, synced {}.",
                             outcome.discovered, outcome.synced
                         );
                     }
+                    // After each refresh, fill in any missing art from IGDB (§13);
+                    // no-op & silent when unconfigured or offline.
+                    enrich::enrich_missing(&bg);
                 }
                 std::thread::sleep(Duration::from_secs(300));
             });
+
+            // 6. Reconcile persisted sessions (crash recovery + adoption, §9) and
+            //    start the live process watcher (§8).
+            watcher::start(handle.clone());
 
             Ok(())
         })
@@ -134,6 +128,9 @@ pub fn run() {
             commands::latest_note,
             commands::set_watching,
             commands::refresh_steam_library,
+            commands::game_detail,
+            capture::capture_current,
+            capture::capture_submit,
         ])
         .run(tauri::generate_context!())
         .expect("error while running Thusfar");

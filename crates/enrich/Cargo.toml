@@ -1,0 +1,18 @@
+[package]
+name = "thusfar-enrich"
+version = "0.1.0"
+description = "IGDB metadata/art client for Thusfar (BUILD_SPEC §13). Pure HTTP — resolves cover art by name and downloads it; caching + persistence live in the app. Uses native-tls (Windows schannel) to avoid a C-crypto build on the GNU toolchain."
+edition = "2021"
+rust-version = "1.77"
+license = "MIT"
+
+[lib]
+name = "thusfar_enrich"
+
+[dependencies]
+# Blocking HTTP with the OS TLS stack (schannel on Windows) — no ring/rustls C
+# build required, which keeps it buildable on the MinGW/GNU toolchain.
+ureq = { version = "2", default-features = false, features = ["native-tls", "gzip", "json"] }
+native-tls = "0.2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"

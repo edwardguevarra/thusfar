@@ -106,6 +106,59 @@ pub fn latest_note(
     state.db.latest_note_for_game(game_id).map_err(e)
 }
 
+/// A session paired with its note — a row in the recap history (§11).
+#[derive(Serialize)]
+pub struct SessionWithNote {
+    #[serde(flatten)]
+    pub session: Session,
+    pub note: Option<Note>,
+}
+
+/// Everything the recap / "get back in" view needs in one call (§11): the game,
+/// total playtime, and the full session history with each session's notes,
+/// newest first. The most recent captured note is the hero (§2).
+#[derive(Serialize)]
+pub struct GameDetail {
+    pub game: Game,
+    pub total_minutes: i64,
+    pub last_played: Option<String>,
+    pub sessions: Vec<SessionWithNote>,
+    pub latest_note: Option<Note>,
+}
+
+#[tauri::command]
+pub fn game_detail(
+    state: State<'_, AppState>,
+    game_id: i64,
+) -> std::result::Result<GameDetail, String> {
+    let game = state
+        .db
+        .get_game(game_id)
+        .map_err(e)?
+        .ok_or_else(|| format!("no game with id {game_id}"))?;
+    let total_minutes = state.db.total_playtime_minutes(game_id).map_err(e)?;
+    let sessions = state.db.sessions_for_game(game_id).map_err(e)?;
+    let last_played = sessions.first().map(|s| s.started_at.to_rfc3339());
+
+    let sessions_with_notes = sessions
+        .into_iter()
+        .map(|s| {
+            let note = state.db.note_for_session(s.id).map_err(e)?;
+            Ok(SessionWithNote { session: s, note })
+        })
+        .collect::<std::result::Result<Vec<_>, String>>()?;
+
+    let latest_note = state.db.latest_note_for_game(game_id).map_err(e)?;
+
+    Ok(GameDetail {
+        game,
+        total_minutes,
+        last_played,
+        sessions: sessions_with_notes,
+        latest_note,
+    })
+}
+
 /// Toggle the (Phase-1 stub) watcher flag. The real process watcher is Phase 3;
 /// this wires the tray/UI control so pause/resume is real once it lands.
 #[tauri::command]

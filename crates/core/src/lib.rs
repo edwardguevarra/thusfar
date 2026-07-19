@@ -217,6 +217,80 @@ impl Db {
         Ok(())
     }
 
+    /// Update only a session's capture state — used by the capture flow to move a
+    /// `pending` session to `skipped`/`captured` without touching its timing.
+    pub fn set_capture_state(&self, session_id: i64, state: CaptureState) -> Result<()> {
+        let conn = self.lock();
+        let n = conn.execute(
+            "UPDATE sessions SET capture_state = ?2 WHERE id = ?1",
+            rusqlite::params![session_id, state],
+        )?;
+        if n == 0 {
+            return Err(StoreError::Message(format!("no session with id {session_id}")));
+        }
+        Ok(())
+    }
+
+    /// Total recorded playtime for a game, in minutes (recap view, §11).
+    pub fn total_playtime_minutes(&self, game_id: i64) -> Result<i64> {
+        let conn = self.lock();
+        let total: i64 = conn.query_row(
+            "SELECT COALESCE(SUM(playtime_delta), 0) FROM sessions WHERE game_id = ?1",
+            [game_id],
+            |r| r.get(0),
+        )?;
+        Ok(total)
+    }
+
+    /// Look up a game row by its Steam app id (watcher → game_id resolution).
+    pub fn game_by_steam_app_id(&self, app_id: i64) -> Result<Option<Game>> {
+        let conn = self.lock();
+        let g = conn
+            .query_row(
+                "SELECT id, steam_app_id, igdb_id, name, install_path, art_path,
+                        source, exe_names, created_at
+                 FROM games WHERE steam_app_id = ?1",
+                [app_id],
+                row_to_game,
+            )
+            .optional()?;
+        Ok(g)
+    }
+
+    /// Set enrichment fields (IGDB id and/or local art path) for a game (§13).
+    /// Only overwrites a column when a value is provided.
+    pub fn set_enrichment(
+        &self,
+        game_id: i64,
+        igdb_id: Option<i64>,
+        art_path: Option<&str>,
+    ) -> Result<()> {
+        let conn = self.lock();
+        conn.execute(
+            "UPDATE games
+                SET igdb_id  = COALESCE(?2, igdb_id),
+                    art_path = COALESCE(?3, art_path)
+              WHERE id = ?1",
+            rusqlite::params![game_id, igdb_id, art_path],
+        )?;
+        Ok(())
+    }
+
+    /// Games still missing cover art — the work list for IGDB enrichment (§13).
+    pub fn games_missing_art(&self) -> Result<Vec<Game>> {
+        let conn = self.lock();
+        let mut stmt = conn.prepare(
+            "SELECT id, steam_app_id, igdb_id, name, install_path, art_path,
+                    source, exe_names, created_at
+             FROM games WHERE art_path IS NULL
+             ORDER BY created_at DESC",
+        )?;
+        let rows = stmt
+            .query_map([], row_to_game)?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        Ok(rows)
+    }
+
     /// One-shot manual log (§5, §12): create a completed session and, if the user
     /// authored anything, its note — the shared write path the manual button and
     /// the watcher's capture flow both funnel through. Returns the session id.
@@ -301,6 +375,22 @@ impl Db {
         conn.execute("DELETE FROM notes WHERE session_id = ?1", [session_id])?;
         insert_note_tx(&conn, session_id, note)?;
         Ok(conn.last_insert_rowid())
+    }
+
+    /// The note attached to a single session, if any.
+    pub fn note_for_session(&self, session_id: i64) -> Result<Option<Note>> {
+        let conn = self.lock();
+        let n = conn
+            .query_row(
+                "SELECT id, session_id, where_am_i, whats_next, dont_forget,
+                        one_line, created_at
+                 FROM notes WHERE session_id = ?1
+                 ORDER BY created_at DESC LIMIT 1",
+                [session_id],
+                row_to_note,
+            )
+            .optional()?;
+        Ok(n)
     }
 
     /// The most recent note for a game — the hero content of the recap view (§11).
@@ -496,5 +586,58 @@ mod tests {
             .unwrap();
         db.start_session(gid, Utc::now()).unwrap();
         assert_eq!(db.orphaned_in_progress().unwrap().len(), 1);
+    }
+
+    #[test]
+    fn capture_flow_updates_state_and_note() {
+        let db = mem_db();
+        let gid = db
+            .upsert_game(&NewGame { name: "Y".into(), ..Default::default() })
+            .unwrap();
+        let start = Utc::now();
+        let sid = db.start_session(gid, start).unwrap();
+        // Watcher completes it as pending (qualifying exit).
+        db.complete_session(sid, start, Some(30), CaptureState::Pending).unwrap();
+        // Capture flow: author a note, mark captured.
+        db.set_note(sid, &NoteInput { where_am_i: Some("boss door".into()), ..Default::default() })
+            .unwrap();
+        db.set_capture_state(sid, CaptureState::Captured).unwrap();
+
+        let note = db.note_for_session(sid).unwrap().unwrap();
+        assert_eq!(note.where_am_i.as_deref(), Some("boss door"));
+        assert_eq!(db.sessions_for_game(gid).unwrap()[0].capture_state, CaptureState::Captured);
+        assert_eq!(db.total_playtime_minutes(gid).unwrap(), 30);
+    }
+
+    #[test]
+    fn enrichment_and_missing_art_worklist() {
+        let db = mem_db();
+        let gid = db
+            .upsert_game(&NewGame {
+                steam_app_id: Some(400),
+                name: "Portal".into(),
+                source: GameSource::Steam,
+                ..Default::default()
+            })
+            .unwrap();
+        assert_eq!(db.games_missing_art().unwrap().len(), 1);
+        assert!(db.game_by_steam_app_id(400).unwrap().is_some());
+
+        db.set_enrichment(gid, Some(7509), Some("C:/art/400.jpg")).unwrap();
+        assert!(db.games_missing_art().unwrap().is_empty(), "art set → off the worklist");
+        let g = db.get_game(gid).unwrap().unwrap();
+        assert_eq!(g.igdb_id, Some(7509));
+        assert_eq!(g.art_path.as_deref(), Some("C:/art/400.jpg"));
+
+        // A refresh (upsert) must NOT wipe enrichment.
+        db.upsert_game(&NewGame {
+            steam_app_id: Some(400),
+            name: "Portal".into(),
+            source: GameSource::Steam,
+            ..Default::default()
+        })
+        .unwrap();
+        let g = db.get_game(gid).unwrap().unwrap();
+        assert_eq!(g.art_path.as_deref(), Some("C:/art/400.jpg"), "upsert preserved art");
     }
 }

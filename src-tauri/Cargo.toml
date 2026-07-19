@@ -20,7 +20,7 @@ crate-type = ["rlib"]
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
-tauri = { version = "2", features = ["tray-icon"] }
+tauri = { version = "2", features = ["tray-icon", "protocol-asset"] }
 tauri-plugin-autostart = "2"
 
 # The decoupled store/data-model crate (BUILD_SPEC §5). Lives outside src-tauri so
@@ -28,8 +28,13 @@ tauri-plugin-autostart = "2"
 thusfar-core = { path = "../crates/core" }
 # Steam library reader (§7) — pure discovery, persisted via the store.
 thusfar-steam = { path = "../crates/steam" }
+# Process watcher (§8) — running-process → app-id matching + session tracker.
+thusfar-watch = { path = "../crates/watcher" }
+# IGDB metadata/art client (§13).
+thusfar-enrich = { path = "../crates/enrich" }
 
 serde = { version = "1", features = ["derive"] }
+serde_json = "1"
 chrono = { version = "0.4", features = ["serde", "clock"] }
 
 [profile.release]

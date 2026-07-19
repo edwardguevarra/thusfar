@@ -8,80 +8,94 @@
   </head>
   <body>
     <header class="topbar">
-      <div class="brand">
+      <div class="brand" id="brand-home" title="Home">
         <span class="brand-mark">◖</span>
         <div>
           <h1>Thusfar</h1>
           <p class="tagline">Where was I?</p>
         </div>
       </div>
-      <div class="watch">
-        <span id="watch-dot" class="dot"></span>
-        <span id="watch-label">watching…</span>
-        <button id="watch-toggle" class="ghost">Pause</button>
+      <div class="top-actions">
+        <button class="watch-pill" id="watch-toggle" title="Pause / resume watching">
+          <span id="watch-dot" class="dot"></span>
+          <span id="watch-label">watching</span>
+        </button>
+        <button id="btn-refresh-steam" class="ghost">Refresh Steam</button>
+        <button id="btn-log" class="ghost">Log a session</button>
+        <button id="btn-add-game">+ Add game</button>
       </div>
     </header>
 
-    <main>
-      <section class="phase-banner">
-        <strong>Phase 2.</strong> Tray app, local store, autostart, and
-        <em>Steam library reading</em> are live — installed Steam games are
-        discovered on startup and refreshed periodically. The process watcher,
-        capture prompt, and recap view arrive in later phases.
-      </section>
-
-      <section class="grid">
-        <!-- Store health -->
-        <div class="card">
-          <h2>Store</h2>
-          <dl class="health">
-            <div><dt>Database</dt><dd id="db-path" class="mono">—</dd></div>
-            <div><dt>Games</dt><dd id="c-games">—</dd></div>
-            <div><dt>Sessions</dt><dd id="c-sessions">—</dd></div>
-            <div><dt>Notes</dt><dd id="c-notes">—</dd></div>
-          </dl>
-          <button id="refresh" class="ghost">Refresh</button>
-        </div>
-
-        <!-- Add a game -->
-        <div class="card">
-          <h2>Add a game</h2>
-          <p class="hint">
-            Manually add anything Steam won't auto-detect — console play,
-            emulators, or non-Steam titles.
-          </p>
-          <form id="add-game-form">
-            <input id="game-name" type="text" placeholder="Game name" autocomplete="off" />
-            <button type="submit">Add game</button>
-          </form>
-          <p id="add-game-msg" class="msg"></p>
-        </div>
-      </section>
-
-      <!-- Library + manual log -->
-      <section class="card wide">
-        <div class="card-head">
-          <h2>Library</h2>
-          <div class="head-actions">
-            <span id="steam-status" class="hint"></span>
-            <button id="refresh-steam" class="ghost">Refresh Steam library</button>
-          </div>
-        </div>
-        <ul id="games" class="games"></ul>
-        <p id="games-empty" class="empty">
-          No games yet. Add one above, or click “Refresh Steam library” if Steam
-          is installed.
+    <!-- ===================== LIBRARY VIEW ===================== -->
+    <main id="view-library">
+      <div class="view-head">
+        <h2>Your games</h2>
+        <span id="lib-meta" class="muted"></span>
+      </div>
+      <div id="games-grid" class="games-grid"></div>
+      <div id="empty-library" class="empty-state hidden">
+        <div class="empty-art">◖</div>
+        <h3>No games yet</h3>
+        <p>
+          If Steam is installed, click <strong>Refresh Steam</strong> to pull in
+          your library. For console, emulator, or non-Steam games, use
+          <strong>+ Add game</strong> and <strong>Log a session</strong>.
         </p>
+      </div>
+    </main>
+
+    <!-- ===================== RECAP VIEW ===================== -->
+    <main id="view-recap" class="hidden">
+      <button class="back" id="recap-back">← Library</button>
+
+      <section class="recap-hero">
+        <div class="recap-art" id="recap-art"></div>
+        <div class="recap-headline">
+          <h2 id="recap-name"></h2>
+          <div class="recap-meta" id="recap-meta"></div>
+          <button id="recap-log" class="accent-btn">Log a session</button>
+        </div>
+      </section>
+
+      <!-- The hero: the player's own words (§2, §11) -->
+      <section class="recap-notes" id="recap-notes"></section>
+
+      <section class="recap-history">
+        <h3>Earlier sessions</h3>
+        <ul id="recap-sessions" class="sessions"></ul>
       </section>
     </main>
 
-    <!-- Log-a-session dialog -->
-    <dialog id="log-dialog">
-      <form method="dialog" id="log-form">
-        <h3 id="log-title">Log a session</h3>
+    <!-- ===================== ADD GAME DIALOG ===================== -->
+    <dialog id="dialog-add-game">
+      <form method="dialog">
+        <h3>Add a game</h3>
         <p class="hint">
-          Your own words about where you were — the point of the whole app.
+          For anything Steam won't auto-detect — console play, emulators, or
+          non-Steam titles.
         </p>
+        <label>Game name
+          <input id="add-name" type="text" autocomplete="off" placeholder="e.g. Chrono Trigger (SNES)" />
+        </label>
+        <menu>
+          <button value="cancel" class="ghost" type="submit" formnovalidate>Cancel</button>
+          <button value="save" id="add-save" type="submit">Add game</button>
+        </menu>
+      </form>
+    </dialog>
+
+    <!-- ===================== LOG SESSION DIALOG ===================== -->
+    <dialog id="dialog-log">
+      <form method="dialog">
+        <h3 id="log-title">Log a session</h3>
+        <p class="hint">Your own words about where you were — that's the point.</p>
+
+        <label id="log-game-row">Game
+          <input id="log-game" type="text" list="log-game-list" autocomplete="off"
+                 placeholder="Pick or type a game name" />
+          <datalist id="log-game-list"></datalist>
+        </label>
+
         <label>Minutes played
           <input id="log-minutes" type="number" min="0" value="30" />
         </label>
@@ -94,12 +108,15 @@
         <label>Don't forget
           <textarea id="log-forget" rows="2" placeholder="There's a locked chest I still can't open."></textarea>
         </label>
+
         <menu>
           <button value="cancel" class="ghost" type="submit" formnovalidate>Cancel</button>
           <button value="save" id="log-save" type="submit">Save session</button>
         </menu>
       </form>
     </dialog>
+
+    <div id="toast" class="toast hidden"></div>
 
     <script src="main.js"></script>
   </body>

@@ -9,34 +9,44 @@ setup and how to run/test the app.
 
 ---
 
-## Status — Phases 1–2 complete
+## Status — v1 feature-complete (all phases)
 
-Steps 1–2 of the build order (`BUILD_SPEC §16`) are implemented:
+All nine steps of the build order (`BUILD_SPEC §16`) are implemented.
 
-**Phase 1 — skeleton**
-- **Tauri v2 app skeleton** — Rust core + a build-free static frontend.
-- **SQLite store + full data model** — the three tables (`games`, `sessions`,
-  `notes`) exactly per `§6`, with a forward-only migration runner, enums, and a
-  typed store API that is the single coupling point for every subsystem (`§5`).
-- **Tray + autostart** — Open / Pause-resume watching / Quit; auto-starts on
-  Windows login; closing the window hides it instead of quitting (`§14`).
-- **Crash-recovery probe** — detects orphaned `in_progress` sessions on launch
-  (`§9`); the late-recap prompt that consumes them comes in a later phase.
+- **Phase 1 — skeleton.** Tauri v2 app, SQLite store + full `§6` data model
+  (decoupled `crates/core`), tray + autostart, hide-on-close (`§14`).
+- **Phase 2 — Steam library reading (`§7`).** Registry-locates Steam, parses
+  `libraryfolders.vdf` across drives and each `appmanifest_*.acf`, resolves exe
+  hints; upserts idempotently on startup + every 5 min + manual refresh.
+  (`crates/steam`, fixture-tested.)
+- **Phase 3 — process watcher (`§8`).** 5-second poll; maps processes to Steam
+  app ids by **install-path**, with a launcher/anti-cheat **denylist**; the pure
+  session **state machine** applies the 10-minute prompt debounce and the
+  ~45-second **grace-merge** (launcher→game handoff = one session).
+  (`crates/watcher`, unit-tested.)
+- **Phase 4 — crash recovery (`§9`).** Sessions persist `in_progress` from the
+  start. On launch, still-running games are **adopted** (session continues);
+  truly-orphaned ones are closed and offered a **late recap**.
+- **Phase 5 — capture prompt (`§10`).** On a qualifying exit an always-on-top,
+  primary-monitor, focus-grabbing window appears with the game, auto-context, and
+  the three tiers (**Skip / one-line / three structured fields**). Prompts queue,
+  never stack. Keyboard-friendly (Ctrl+Enter save, Esc skip).
+- **Phase 6 — library + recap views (`§11`, `§12`).** A cover-art grid, and a
+  recap ("get back in") view that centers the player's own words — *Where I was /
+  What's next / Don't forget* — with playtime, last-played, and session history.
+- **Phase 7 — manual logging (`§12`).** *+ Add game* and *Log a session* (pick an
+  existing game or name a new one) reuse the same write path.
+- **Phase 8 — IGDB enrichment (`§13`).** Async, non-blocking cover-art fetch with
+  local caching; needs free Twitch credentials (see below). Degrades to clean
+  placeholders when unconfigured/offline. (`crates/enrich`; native-TLS via
+  schannel.)
+- **Phase 9 — polish.** Cover-art grid, placeholder art, empty states, toasts,
+  responsive recap layout, tray UX.
 
-**Phase 2 — Steam library reading (`§7`)**
-- Locates Steam via the registry (default-path fallback), parses
-  `libraryfolders.vdf` for **every library folder across drives**, and reads each
-  `appmanifest_*.acf` for `appid` / `name` / `installdir`.
-- Resolves candidate executable name(s) from each install dir (a hint for the
-  Phase-3 watcher); the **Steam app id stays the primary identifier** (`§8`).
-- Upserts discovered games through the store — idempotent, so refreshing is safe.
-- Runs **on startup and every 5 minutes** on a background thread, plus a manual
-  **Refresh Steam library** button. Lives in the standalone, Tauri-free
-  `crates/steam` crate (fixture-tested, no running Steam required).
-
-**Not yet built** (later phases): the process watcher, the capture prompt, the
-styled recap view, and IGDB enrichment. The current UI is a functional panel that
-exercises the store and Steam refresh directly.
+> **Frontend note.** The UI is a polished, build-free vanilla-JS SPA served from
+> `src/` (no bundler/Node needed to run). `BUILD_SPEC §4` names React+TS; that
+> swap is a self-contained future refinement and doesn't change the Rust core or
+> command surface. Node 26 is installed, so introducing Vite later is trivial.
 
 ---
 
@@ -86,34 +96,42 @@ the bundled SQLite and links the binary.
 
 ---
 
-## How to test Phase 1
+## IGDB cover art (optional, Phase 8)
 
-From `src-tauri/` (with the appropriate toolchain on `PATH`):
+The app is fully functional without this — games just show clean placeholder
+tiles. To fill in cover art, create a free **Twitch developer application**
+(IGDB is Twitch-owned) and provide its credentials:
 
-**1. Unit tests — data model & store round-trips**
+1. Go to <https://dev.twitch.tv/console/apps> → *Register Your Application*.
+   Set an OAuth redirect of `http://localhost` and category *Application
+   Integration*. Copy the **Client ID** and generate a **Client Secret**.
+2. Provide them either way:
+   - **Env vars:** `TWITCH_CLIENT_ID` and `TWITCH_CLIENT_SECRET`, or
+   - **Config file** at `%APPDATA%\com.thusfar.app\config.json`:
+     ```json
+     { "twitch_client_id": "xxxx", "twitch_client_secret": "yyyy" }
+     ```
+3. Restart the app. Art fills in progressively in the background (cached to
+   `%APPDATA%\com.thusfar.app\art\`), never blocking the UI. Credentials are read
+   locally and never hard-coded or transmitted anywhere but Twitch/IGDB.
 
-The store lives in its own Tauri-free crate (`crates/core`) precisely so it can be
-built and tested in isolation (`§5`):
+## How to test
+
+From the repo (with the toolchain on `PATH` — see below):
+
+**1. Unit tests — all four core crates (Tauri-free, so they run cleanly):**
 
 ```powershell
-cd crates/core
-cargo test
+cd crates/core   ; cargo test   # store, migrations, capture flow, enrichment
+cd ../steam      ; cargo test   # VDF/ACF parsing, exe filtering, discovery
+cd ../watcher    ; cargo test   # install-path matching, session state machine
+cd ../enrich     ; cargo test   # cover URL + query encoding
 ```
 
-Covers: migrations run on a fresh DB, Steam upsert is idempotent (same app id
-never duplicates a row), a manual session with a note is marked `captured`, and
-the crash-recovery query finds `in_progress` sessions.
-
-The Steam reader has its own fixture-driven tests (no running Steam needed):
-
-```powershell
-cd crates/steam
-cargo test
-```
-
-Covers: parsing `libraryfolders.vdf` (multi-drive), parsing `appmanifest_*.acf`
-while ignoring nested fields, skipping redistributable/helper exes, and a full
-discovery pass over a synthetic on-disk library tree.
+19 tests total. Highlights: Steam upsert is idempotent and preserves enrichment;
+the install-path matcher rejects sibling-prefix false positives (`Portal` vs
+`Portal 2`); the session tracker's grace-merge folds a launcher→game handoff into
+one session while a *different* game stays separate.
 
 > On the reference MSVC toolchain, `cargo test` also runs cleanly for the
 > `src-tauri` crate. Under the improvised **GNU** toolchain used to scaffold this
@@ -125,44 +143,43 @@ discovery pass over a synthetic on-disk library tree.
 **2. Run the app**
 
 ```powershell
+cd src-tauri
 cargo run
 ```
 
 Expect:
 
-- A **Thusfar** window opens (library panel + store health).
-- A **tray icon** appears. Right-click → *Open Thusfar*, *Pause/Resume watching*,
-  *Quit Thusfar*. Left-click opens the window.
-- **Close the window** (the X) → it **hides**; the app keeps running in the tray.
-  Re-open from the tray. Only *Quit* actually exits.
-- In the window:
-  - **Store** card shows the DB path (`%APPDATA%\com.thusfar.app\thusfar.db`) and
-    live row counts.
-  - If Steam is installed, your installed games auto-populate the Library on
-    launch (and every 5 min). **Refresh Steam library** re-scans on demand and
-    reports how many were found/synced.
-  - **Add a game** → type a name → it appears in the Library and the counts bump.
-  - **Log a session** on a game row → fill *Where am I? / What's next? / Don't
-    forget* → Save. The row shows the recap line; sessions + notes counts bump.
-  - The **watching** indicator (top-right) and the tray *Pause/Resume* item share
-    one flag — toggling either updates the other on next open.
+- The **Thusfar** window opens to the **library**. If Steam is installed, your
+  games auto-populate within a second or two (and refresh every 5 min);
+  **Refresh Steam** re-scans on demand.
+- A **tray icon** appears: *Open* / *Pause–Resume watching* / *Quit*. Left-click
+  opens the window. **Closing the window hides it** — only *Quit* exits, so the
+  watcher keeps running.
+- Click a game → the **recap view**: cover art, last-played/playtime, the hero
+  notes, and session history.
+- **+ Add game** adds a manual game; **Log a session** (top bar or on a recap)
+  records a session with notes.
+- The **watching** pill and the tray *Pause/Resume* share one flag.
 
-**3. Verify persistence & autostart**
+**3. See the watcher + capture prompt for real**
 
-- Quit from the tray, relaunch → your games/sessions are still there (SQLite on
-  disk).
-- Autostart: after the first run, check
-  `HKCU:\Software\Microsoft\Windows\CurrentVersion\Run` for a `Thusfar` entry
-  (registered via the autostart plugin).
+- Launch a Steam game, play for **>10 minutes**, then quit it. Within ~a minute
+  (5 s poll + 45 s grace) a **capture prompt** appears on top, on the primary
+  monitor, asking where you were. Skip, one-line, or fill the three fields.
+- Sub-10-minute sessions are recorded silently (no prompt), keeping playtime
+  accurate.
+- **Crash recovery:** if the app (or PC) is killed while a game runs, the next
+  launch offers a late recap for that session — unless the game is still running,
+  in which case the session is simply adopted and continues.
 
-**4. Inspect the database directly (optional)**
+**4. Verify persistence & autostart**
 
-```powershell
-# any SQLite browser, or:
-sqlite3 "$env:APPDATA\com.thusfar.app\thusfar.db" ".tables"
-```
+- Quit from the tray, relaunch → games/sessions persist (SQLite on disk).
+- Autostart: check `HKCU:\Software\Microsoft\Windows\CurrentVersion\Run` for a
+  `Thusfar` entry.
 
-You should see `games`, `sessions`, `notes`.
+**5. Inspect the database directly (optional)** — tables `games`, `sessions`,
+`notes` live in `%APPDATA%\com.thusfar.app\thusfar.db`.
 
 ---
 
@@ -171,31 +188,35 @@ You should see `games`, `sessions`, `notes`.
 ```
 thusfar/
 ├─ BUILD_SPEC.md            # product spec (source of truth)
-├─ src/                     # static frontend (no build step) — Phase 1 UI
-│  ├─ index.html
-│  ├─ main.js               # talks to the Rust core via Tauri `invoke`
+├─ src/                     # frontend (no build step) — vanilla-JS SPA
+│  ├─ index.html            # main window: library + recap views
+│  ├─ main.js
+│  ├─ capture.html          # the capture-prompt window (§10)
+│  ├─ capture.js
 │  └─ styles.css
-├─ crates/
-│  ├─ core/                 # thusfar-core: the store — no Tauri dependency (§5)
-│  │  ├─ Cargo.toml
-│  │  └─ src/
-│  │     ├─ lib.rs          # the store API — single coupling point (§5) + tests
-│  │     ├─ models.rs       # tables, enums, payloads (§6)
-│  │     └─ schema.rs       # migrations
-│  └─ steam/                # thusfar-steam: Steam library reader (§7), pure/no deps
-│     ├─ Cargo.toml
-│     └─ src/lib.rs         # find install, parse VDF/ACF, resolve exes + tests
+├─ crates/                  # pure, Tauri-free, independently testable (§5)
+│  ├─ core/                 # thusfar-core: the store + §6 data model
+│  │  └─ src/{lib,models,schema}.rs
+│  ├─ steam/                # thusfar-steam: Steam library reader (§7)
+│  │  └─ src/lib.rs
+│  ├─ watcher/              # thusfar-watch: process→app-id match + session FSM (§8)
+│  │  └─ src/lib.rs
+│  └─ enrich/               # thusfar-enrich: IGDB cover-art HTTP client (§13)
+│     └─ src/lib.rs
 └─ src-tauri/
-   ├─ Cargo.toml            # depends on ../crates/core and ../crates/steam
-   ├─ tauri.conf.json
+   ├─ Cargo.toml            # depends on all four crates
+   ├─ tauri.conf.json       # windows, asset-protocol scope, bundle
    ├─ build.rs
    ├─ capabilities/default.json
-   ├─ icons/                # placeholder app/tray icons
+   ├─ icons/
    └─ src/
       ├─ main.rs            # thin launcher
-      ├─ lib.rs             # app wiring: state, plugins, tray, steam refresh loop
+      ├─ lib.rs             # app wiring: state, plugins, tray, background threads
       ├─ commands.rs        # Tauri command surface (store-facing)
-      ├─ steam_sync.rs      # glue: discovered Steam games → store upserts (§7)
+      ├─ steam_sync.rs      # Steam discovery → store upserts (§7)
+      ├─ watcher.rs         # poll loop, session persistence, crash recovery (§8/§9)
+      ├─ capture.rs         # capture queue + prompt window + commands (§10)
+      ├─ enrich.rs          # IGDB orchestration: creds, cache, DB writes (§13)
       └─ tray.rs            # system tray (§14)
 ```
 
