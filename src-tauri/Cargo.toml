@@ -5,6 +5,7 @@ description = "Thusfar — Where was I? Capture-on-exit recaps for your paused g
 authors = ["Thusfar"]
 edition = "2021"
 rust-version = "1.77"
+license = "MIT"
 
 # The library crate holds all app logic so it can be unit-tested and reused;
 # main.rs is a thin launcher. v1 is Windows-desktop-only, so the lib is a plain
