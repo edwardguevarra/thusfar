@@ -1,0 +1,19 @@
+# Rust / Cargo
+target/
+**/*.rs.bk
+
+# Tauri generated
+/src-tauri/gen/
+
+# Node (only if a bundler frontend is added later)
+node_modules/
+dist/
+
+# Local secrets (IGDB / Twitch creds — added in the enrichment phase)
+.env
+.env.local
+src-tauri/thusfar.config.json
+
+# OS
+Thumbs.db
+.DS_Store

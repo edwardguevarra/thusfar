@@ -1,0 +1,37 @@
+[package]
+name = "thusfar"
+version = "0.1.0"
+description = "Thusfar — Where was I? Capture-on-exit recaps for your paused games."
+authors = ["Thusfar"]
+edition = "2021"
+rust-version = "1.77"
+
+# The library crate holds all app logic so it can be unit-tested and reused;
+# main.rs is a thin launcher. v1 is Windows-desktop-only, so the lib is a plain
+# rlib. (The Tauri mobile template adds "staticlib"/"cdylib" here, but those export
+# every symbol and overflow MinGW's BFD linker — "export ordinal too large" — and
+# aren't needed without a mobile target. Re-add them behind a mobile build later.)
+[lib]
+name = "thusfar_lib"
+crate-type = ["rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = ["tray-icon"] }
+tauri-plugin-autostart = "2"
+
+# The decoupled store/data-model crate (BUILD_SPEC §5). Lives outside src-tauri so
+# it builds and tests without any UI/Tauri dependency.
+thusfar-core = { path = "../crates/core" }
+
+serde = { version = "1", features = ["derive"] }
+chrono = { version = "0.4", features = ["serde", "clock"] }
+
+[profile.release]
+strip = true
+lto = true
+opt-level = "s"
+codegen-units = 1
+panic = "abort"

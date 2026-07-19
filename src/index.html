@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Thusfar</title>
+    <link rel="stylesheet" href="styles.css" />
+  </head>
+  <body>
+    <header class="topbar">
+      <div class="brand">
+        <span class="brand-mark">◖</span>
+        <div>
+          <h1>Thusfar</h1>
+          <p class="tagline">Where was I?</p>
+        </div>
+      </div>
+      <div class="watch">
+        <span id="watch-dot" class="dot"></span>
+        <span id="watch-label">watching…</span>
+        <button id="watch-toggle" class="ghost">Pause</button>
+      </div>
+    </header>
+
+    <main>
+      <section class="phase-banner">
+        <strong>Phase 1 skeleton.</strong> Tray app, local SQLite store, and
+        autostart are live. Steam auto-detection, the capture prompt, and the
+        recap view arrive in later phases — for now you can exercise the store
+        directly below.
+      </section>
+
+      <section class="grid">
+        <!-- Store health -->
+        <div class="card">
+          <h2>Store</h2>
+          <dl class="health">
+            <div><dt>Database</dt><dd id="db-path" class="mono">—</dd></div>
+            <div><dt>Games</dt><dd id="c-games">—</dd></div>
+            <div><dt>Sessions</dt><dd id="c-sessions">—</dd></div>
+            <div><dt>Notes</dt><dd id="c-notes">—</dd></div>
+          </dl>
+          <button id="refresh" class="ghost">Refresh</button>
+        </div>
+
+        <!-- Add a game -->
+        <div class="card">
+          <h2>Add a game</h2>
+          <p class="hint">
+            Manually add anything Steam won't auto-detect — console play,
+            emulators, or non-Steam titles.
+          </p>
+          <form id="add-game-form">
+            <input id="game-name" type="text" placeholder="Game name" autocomplete="off" />
+            <button type="submit">Add game</button>
+          </form>
+          <p id="add-game-msg" class="msg"></p>
+        </div>
+      </section>
+
+      <!-- Library + manual log -->
+      <section class="card wide">
+        <div class="card-head">
+          <h2>Library</h2>
+          <span class="hint">most recently played first</span>
+        </div>
+        <ul id="games" class="games"></ul>
+        <p id="games-empty" class="empty">No games yet. Add one above.</p>
+      </section>
+    </main>
+
+    <!-- Log-a-session dialog -->
+    <dialog id="log-dialog">
+      <form method="dialog" id="log-form">
+        <h3 id="log-title">Log a session</h3>
+        <p class="hint">
+          Your own words about where you were — the point of the whole app.
+        </p>
+        <label>Minutes played
+          <input id="log-minutes" type="number" min="0" value="30" />
+        </label>
+        <label>Where am I?
+          <textarea id="log-where" rows="2" placeholder="Just cleared the mines under the city…"></textarea>
+        </label>
+        <label>What's next?
+          <textarea id="log-next" rows="2" placeholder="Talk to the smith, then head north."></textarea>
+        </label>
+        <label>Don't forget
+          <textarea id="log-forget" rows="2" placeholder="There's a locked chest I still can't open."></textarea>
+        </label>
+        <menu>
+          <button value="cancel" class="ghost" type="submit" formnovalidate>Cancel</button>
+          <button value="save" id="log-save" type="submit">Save session</button>
+        </menu>
+      </form>
+    </dialog>
+
+    <script src="main.js"></script>
+  </body>
+</html>

@@ -1,0 +1,118 @@
+//! Tauri command surface for Phase 1. These are deliberately thin: they validate
+//! input, call the store, and map errors to strings. They exist so the static
+//! frontend can prove the store round-trips (health, list, manual add, manual
+//! log). Richer commands (recap view, library enrichment) arrive with their
+//! phases.
+
+use chrono::Utc;
+use serde::Serialize;
+use tauri::State;
+
+use crate::AppState;
+use thusfar_core::models::{Game, GameSource, NewGame, Note, NoteInput, Session};
+
+/// Convert any store error to a plain string for the webview boundary.
+fn e(err: impl std::fmt::Display) -> String {
+    err.to_string()
+}
+
+#[derive(Serialize)]
+pub struct Health {
+    pub db_path: String,
+    pub games: i64,
+    pub sessions: i64,
+    pub notes: i64,
+    pub watching: bool,
+}
+
+/// Basic store + app health, shown on the Phase 1 home screen.
+#[tauri::command]
+pub fn db_health(state: State<'_, AppState>) -> std::result::Result<Health, String> {
+    let (games, sessions, notes) = state.db.counts().map_err(e)?;
+    Ok(Health {
+        db_path: state.db.path().display().to_string(),
+        games,
+        sessions,
+        notes,
+        watching: state.watching(),
+    })
+}
+
+#[tauri::command]
+pub fn list_games(state: State<'_, AppState>) -> std::result::Result<Vec<Game>, String> {
+    state.db.list_games().map_err(e)
+}
+
+/// Manually add a game not found via Steam (§12). Name is required; everything
+/// else is optional and defaults to a manual-source record.
+#[tauri::command]
+pub fn add_manual_game(
+    state: State<'_, AppState>,
+    name: String,
+    exe_names: Option<Vec<String>>,
+) -> std::result::Result<i64, String> {
+    let name = name.trim();
+    if name.is_empty() {
+        return Err("game name is required".into());
+    }
+    state
+        .db
+        .upsert_game(&NewGame {
+            name: name.to_string(),
+            source: GameSource::Manual,
+            exe_names: exe_names.unwrap_or_default(),
+            ..Default::default()
+        })
+        .map_err(e)
+}
+
+/// Manually log a completed session for a game (§12 "Log a session"). Duration is
+/// in minutes; the optional note carries any of the capture tiers.
+#[tauri::command]
+pub fn log_session(
+    state: State<'_, AppState>,
+    game_id: i64,
+    minutes: i64,
+    note: Option<NoteInput>,
+) -> std::result::Result<i64, String> {
+    if minutes < 0 {
+        return Err("minutes cannot be negative".into());
+    }
+    let now = Utc::now();
+    let started = now - chrono::Duration::minutes(minutes);
+    let note = note.unwrap_or_default();
+    state
+        .db
+        .log_manual_session(game_id, started, now, Some(minutes), &note)
+        .map_err(e)
+}
+
+/// Prior sessions for a game — the recap history list (§11). Phase 1 returns the
+/// raw rows; the styled recap view is a later phase.
+#[tauri::command]
+pub fn sessions_for_game(
+    state: State<'_, AppState>,
+    game_id: i64,
+) -> std::result::Result<Vec<Session>, String> {
+    state.db.sessions_for_game(game_id).map_err(e)
+}
+
+/// The latest recap note for a game (§11 hero content).
+#[tauri::command]
+pub fn latest_note(
+    state: State<'_, AppState>,
+    game_id: i64,
+) -> std::result::Result<Option<Note>, String> {
+    state.db.latest_note_for_game(game_id).map_err(e)
+}
+
+/// Toggle the (Phase-1 stub) watcher flag. The real process watcher is Phase 3;
+/// this wires the tray/UI control so pause/resume is real once it lands.
+#[tauri::command]
+pub fn set_watching(
+    state: State<'_, AppState>,
+    on: bool,
+) -> std::result::Result<bool, String> {
+    state.set_watching(on);
+    Ok(state.watching())
+}

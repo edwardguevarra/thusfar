@@ -1,0 +1,18 @@
+[package]
+name = "thusfar-core"
+version = "0.1.0"
+description = "Thusfar's local SQLite store and data model — the single coupling point (BUILD_SPEC §5). Deliberately free of any UI/Tauri dependency so it builds and tests in isolation."
+edition = "2021"
+rust-version = "1.77"
+
+[lib]
+name = "thusfar_core"
+
+[dependencies]
+# `bundled` compiles SQLite from source (needs a C compiler — MSVC on the
+# reference box, MinGW here). Keeps the store independent of any system SQLite.
+rusqlite = { version = "0.32", features = ["bundled"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+chrono = { version = "0.4", features = ["serde", "clock"] }
+thiserror = "1"
