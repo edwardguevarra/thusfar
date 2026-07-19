@@ -24,10 +24,10 @@
 
     <main>
       <section class="phase-banner">
-        <strong>Phase 1 skeleton.</strong> Tray app, local SQLite store, and
-        autostart are live. Steam auto-detection, the capture prompt, and the
-        recap view arrive in later phases — for now you can exercise the store
-        directly below.
+        <strong>Phase 2.</strong> Tray app, local store, autostart, and
+        <em>Steam library reading</em> are live — installed Steam games are
+        discovered on startup and refreshed periodically. The process watcher,
+        capture prompt, and recap view arrive in later phases.
       </section>
 
       <section class="grid">
@@ -62,10 +62,16 @@
       <section class="card wide">
         <div class="card-head">
           <h2>Library</h2>
-          <span class="hint">most recently played first</span>
+          <div class="head-actions">
+            <span id="steam-status" class="hint"></span>
+            <button id="refresh-steam" class="ghost">Refresh Steam library</button>
+          </div>
         </div>
         <ul id="games" class="games"></ul>
-        <p id="games-empty" class="empty">No games yet. Add one above.</p>
+        <p id="games-empty" class="empty">
+          No games yet. Add one above, or click “Refresh Steam library” if Steam
+          is installed.
+        </p>
       </section>
     </main>
 

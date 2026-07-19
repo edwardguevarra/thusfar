@@ -6,7 +6,7 @@
 
 use chrono::Utc;
 use serde::Serialize;
-use tauri::State;
+use tauri::{Manager, State};
 
 use crate::AppState;
 use thusfar_core::models::{Game, GameSource, NewGame, Note, NoteInput, Session};
@@ -115,4 +115,18 @@ pub fn set_watching(
 ) -> std::result::Result<bool, String> {
     state.set_watching(on);
     Ok(state.watching())
+}
+
+/// Re-read the local Steam library and upsert discovered games (§7). Runs the
+/// blocking disk scan off the UI thread so the window never stalls.
+#[tauri::command]
+pub async fn refresh_steam_library(
+    app: tauri::AppHandle,
+) -> std::result::Result<crate::steam_sync::RefreshOutcome, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let state = app.state::<AppState>();
+        crate::steam_sync::refresh(&state.db)
+    })
+    .await
+    .map_err(|e| format!("steam refresh task failed: {e}"))
 }

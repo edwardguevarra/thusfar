@@ -26,6 +26,8 @@ tauri-plugin-autostart = "2"
 # The decoupled store/data-model crate (BUILD_SPEC §5). Lives outside src-tauri so
 # it builds and tests without any UI/Tauri dependency.
 thusfar-core = { path = "../crates/core" }
+# Steam library reader (§7) — pure discovery, persisted via the store.
+thusfar-steam = { path = "../crates/steam" }
 
 serde = { version = "1", features = ["derive"] }
 chrono = { version = "0.4", features = ["serde", "clock"] }

@@ -7,9 +7,11 @@
 //! working local store.
 
 pub mod commands;
+pub mod steam_sync;
 pub mod tray;
 
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Duration;
 
 use tauri::{Manager, WindowEvent};
 use tauri_plugin_autostart::{MacosLauncher, ManagerExt};
@@ -92,6 +94,25 @@ pub fn run() {
             // 4. Build the tray (§14).
             tray::build(handle)?;
 
+            // 5. Steam library refresh (§7 step 4): once on startup, then every
+            //    few minutes so newly installed games appear. Runs on its own
+            //    thread with blocking disk IO — never touches the UI thread.
+            let bg = handle.clone();
+            std::thread::spawn(move || loop {
+                {
+                    let outcome = steam_sync::refresh(&bg.state::<AppState>().db);
+                    if !outcome.steam_found {
+                        eprintln!("[thusfar] steam: no install found; manual logging only.");
+                    } else {
+                        eprintln!(
+                            "[thusfar] steam: discovered {}, synced {}.",
+                            outcome.discovered, outcome.synced
+                        );
+                    }
+                }
+                std::thread::sleep(Duration::from_secs(300));
+            });
+
             Ok(())
         })
         // Closing the main window hides it instead of quitting — the watcher must
@@ -112,6 +133,7 @@ pub fn run() {
             commands::sessions_for_game,
             commands::latest_note,
             commands::set_watching,
+            commands::refresh_steam_library,
         ])
         .run(tauri::generate_context!())
         .expect("error while running Thusfar");

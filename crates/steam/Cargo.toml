@@ -1,0 +1,20 @@
+[package]
+name = "thusfar-steam"
+version = "0.1.0"
+description = "Reads the local Steam library (libraryfolders.vdf + appmanifest .acf files) to discover installed games. Pure discovery — no DB or UI dependency, so it tests with fixtures (BUILD_SPEC §7)."
+edition = "2021"
+rust-version = "1.77"
+license = "MIT"
+
+[lib]
+name = "thusfar_steam"
+
+[dependencies]
+# VDF (Valve KeyValues) parser for libraryfolders.vdf and *.acf (spec §7).
+keyvalues-serde = "0.2"
+serde = { version = "1", features = ["derive"] }
+walkdir = "2"
+
+[target.'cfg(windows)'.dependencies]
+# Locate the Steam install via the registry (falls back to the default path).
+winreg = "0.52"

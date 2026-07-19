@@ -142,6 +142,29 @@ $("log-form").addEventListener("submit", async (e) => {
 
 $("refresh").addEventListener("click", () => Promise.all([refreshHealth(), refreshGames()]));
 
+// --- Steam library refresh (§7) -------------------------------------------
+
+$("refresh-steam").addEventListener("click", async () => {
+  const btn = $("refresh-steam");
+  const status = $("steam-status");
+  btn.disabled = true;
+  btn.textContent = "Scanning…";
+  try {
+    const r = await invoke("refresh_steam_library");
+    if (!r.steam_found) {
+      status.textContent = "Steam not found — use manual add/log.";
+    } else {
+      status.textContent = `Steam: ${r.discovered} found, ${r.synced} synced.`;
+    }
+    await Promise.all([refreshGames(), refreshHealth()]);
+  } catch (err) {
+    status.textContent = String(err);
+  } finally {
+    btn.disabled = false;
+    btn.textContent = "Refresh Steam library";
+  }
+});
+
 // --- utils -----------------------------------------------------------------
 
 function escapeHtml(s) {

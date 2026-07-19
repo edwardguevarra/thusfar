@@ -5,29 +5,38 @@
 > time, replacing the 30-minute menu stare.
 
 See [`BUILD_SPEC.md`](./BUILD_SPEC.md) for the full product spec. This README covers
-setup and how to run/test **Phase 1**.
+setup and how to run/test the app.
 
 ---
 
-## Status — Phase 1 (skeleton) complete
+## Status — Phases 1–2 complete
 
-Phase 1 of the build order (`BUILD_SPEC §16`) is implemented:
+Steps 1–2 of the build order (`BUILD_SPEC §16`) are implemented:
 
-- **Tauri v2 app skeleton** — Rust core + a build-free static frontend in the
-  webview.
+**Phase 1 — skeleton**
+- **Tauri v2 app skeleton** — Rust core + a build-free static frontend.
 - **SQLite store + full data model** — the three tables (`games`, `sessions`,
   `notes`) exactly per `§6`, with a forward-only migration runner, enums, and a
   typed store API that is the single coupling point for every subsystem (`§5`).
-- **Tray + autostart** — runs in the system tray with Open / Pause-resume
-  watching / Quit; auto-starts on Windows login; closing the window hides it
-  instead of quitting (`§14`).
-- **Crash-recovery probe** — on launch the app detects orphaned `in_progress`
-  sessions (`§9`); the late-recap prompt that consumes them comes in a later phase.
+- **Tray + autostart** — Open / Pause-resume watching / Quit; auto-starts on
+  Windows login; closing the window hides it instead of quitting (`§14`).
+- **Crash-recovery probe** — detects orphaned `in_progress` sessions on launch
+  (`§9`); the late-recap prompt that consumes them comes in a later phase.
 
-**Not in Phase 1** (later phases, deliberately stubbed or absent): Steam library
-reading, the process watcher, the capture prompt, the styled recap view, and IGDB
-enrichment. The Phase 1 UI is a functional panel that exercises the store directly
-so the foundation is verifiable on its own.
+**Phase 2 — Steam library reading (`§7`)**
+- Locates Steam via the registry (default-path fallback), parses
+  `libraryfolders.vdf` for **every library folder across drives**, and reads each
+  `appmanifest_*.acf` for `appid` / `name` / `installdir`.
+- Resolves candidate executable name(s) from each install dir (a hint for the
+  Phase-3 watcher); the **Steam app id stays the primary identifier** (`§8`).
+- Upserts discovered games through the store — idempotent, so refreshing is safe.
+- Runs **on startup and every 5 minutes** on a background thread, plus a manual
+  **Refresh Steam library** button. Lives in the standalone, Tauri-free
+  `crates/steam` crate (fixture-tested, no running Steam required).
+
+**Not yet built** (later phases): the process watcher, the capture prompt, the
+styled recap view, and IGDB enrichment. The current UI is a functional panel that
+exercises the store and Steam refresh directly.
 
 ---
 
@@ -95,6 +104,17 @@ Covers: migrations run on a fresh DB, Steam upsert is idempotent (same app id
 never duplicates a row), a manual session with a note is marked `captured`, and
 the crash-recovery query finds `in_progress` sessions.
 
+The Steam reader has its own fixture-driven tests (no running Steam needed):
+
+```powershell
+cd crates/steam
+cargo test
+```
+
+Covers: parsing `libraryfolders.vdf` (multi-drive), parsing `appmanifest_*.acf`
+while ignoring nested fields, skipping redistributable/helper exes, and a full
+discovery pass over a synthetic on-disk library tree.
+
 > On the reference MSVC toolchain, `cargo test` also runs cleanly for the
 > `src-tauri` crate. Under the improvised **GNU** toolchain used to scaffold this
 > repo, the *Tauri* crate's test harness fails to launch (a MinGW resource/manifest
@@ -118,6 +138,9 @@ Expect:
 - In the window:
   - **Store** card shows the DB path (`%APPDATA%\com.thusfar.app\thusfar.db`) and
     live row counts.
+  - If Steam is installed, your installed games auto-populate the Library on
+    launch (and every 5 min). **Refresh Steam library** re-scans on demand and
+    reports how many were found/synced.
   - **Add a game** → type a name → it appears in the Library and the counts bump.
   - **Log a session** on a game row → fill *Where am I? / What's next? / Don't
     forget* → Save. The row shows the recap line; sessions + notes counts bump.
@@ -153,22 +176,26 @@ thusfar/
 │  ├─ main.js               # talks to the Rust core via Tauri `invoke`
 │  └─ styles.css
 ├─ crates/
-│  └─ core/                 # thusfar-core: the store — no Tauri dependency (§5)
+│  ├─ core/                 # thusfar-core: the store — no Tauri dependency (§5)
+│  │  ├─ Cargo.toml
+│  │  └─ src/
+│  │     ├─ lib.rs          # the store API — single coupling point (§5) + tests
+│  │     ├─ models.rs       # tables, enums, payloads (§6)
+│  │     └─ schema.rs       # migrations
+│  └─ steam/                # thusfar-steam: Steam library reader (§7), pure/no deps
 │     ├─ Cargo.toml
-│     └─ src/
-│        ├─ lib.rs          # the store API — single coupling point (§5) + tests
-│        ├─ models.rs       # tables, enums, payloads (§6)
-│        └─ schema.rs       # migrations
+│     └─ src/lib.rs         # find install, parse VDF/ACF, resolve exes + tests
 └─ src-tauri/
-   ├─ Cargo.toml            # depends on ../crates/core
+   ├─ Cargo.toml            # depends on ../crates/core and ../crates/steam
    ├─ tauri.conf.json
    ├─ build.rs
    ├─ capabilities/default.json
    ├─ icons/                # placeholder app/tray icons
    └─ src/
       ├─ main.rs            # thin launcher
-      ├─ lib.rs             # app wiring: state, plugins, tray, window behaviour
+      ├─ lib.rs             # app wiring: state, plugins, tray, steam refresh loop
       ├─ commands.rs        # Tauri command surface (store-facing)
+      ├─ steam_sync.rs      # glue: discovered Steam games → store upserts (§7)
       └─ tray.rs            # system tray (§14)
 ```
 
