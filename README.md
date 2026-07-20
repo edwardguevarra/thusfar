@@ -99,21 +99,24 @@ the bundled SQLite and links the binary.
 ## IGDB cover art (optional, Phase 8)
 
 The app is fully functional without this — games just show clean placeholder
-tiles. To fill in cover art, create a free **Twitch developer application**
-(IGDB is Twitch-owned) and provide its credentials:
+tiles. To fill in cover art you need free **Twitch developer** credentials (IGDB
+is Twitch-owned).
 
-1. Go to <https://dev.twitch.tv/console/apps> → *Register Your Application*.
-   Set an OAuth redirect of `http://localhost` and category *Application
-   Integration*. Copy the **Client ID** and generate a **Client Secret**.
-2. Provide them either way:
-   - **Env vars:** `TWITCH_CLIENT_ID` and `TWITCH_CLIENT_SECRET`, or
-   - **Config file** at `%APPDATA%\com.thusfar.app\config.json`:
-     ```json
-     { "twitch_client_id": "xxxx", "twitch_client_secret": "yyyy" }
-     ```
-3. Restart the app. Art fills in progressively in the background (cached to
-   `%APPDATA%\com.thusfar.app\art\`), never blocking the UI. Credentials are read
-   locally and never hard-coded or transmitted anywhere but Twitch/IGDB.
+**Easiest — in the app:** click the **⚙ Settings** button → **Cover art**. It
+walks you through creating the Twitch app (with a one-click link to the console),
+you paste the **Client ID** and **Client Secret**, and hit **Save & connect**. It
+validates the key live and starts filling in art immediately (progress bar shows
+coverage). A gentle nudge on the library also offers this the first time.
+
+**Alternative — headless:** set `TWITCH_CLIENT_ID` / `TWITCH_CLIENT_SECRET`
+environment variables, or drop a `%APPDATA%\com.thusfar.app\config.json`:
+```json
+{ "twitch_client_id": "xxxx", "twitch_client_secret": "yyyy" }
+```
+
+Art is cached to `%APPDATA%\com.thusfar.app\art\`, fetched in the background
+without blocking the UI. Credentials are stored locally and only ever sent to
+Twitch/IGDB — never hard-coded or shared anywhere else.
 
 ## How to test
 

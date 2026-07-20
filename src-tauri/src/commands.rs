@@ -183,3 +183,122 @@ pub async fn refresh_steam_library(
     .await
     .map_err(|e| format!("steam refresh task failed: {e}"))
 }
+
+// ---------------------------------------------------------------------------
+// IGDB cover-art settings (§13) — the in-app setup flow
+// ---------------------------------------------------------------------------
+
+/// State of cover-art enrichment, for the settings UI.
+#[derive(Serialize)]
+pub struct IgdbStatus {
+    /// Whether usable credentials are present (env or config).
+    pub configured: bool,
+    /// Whether the credentials come from environment variables (read-only in UI).
+    pub from_env: bool,
+    /// A masked hint of the configured client id (e.g. `abcd…yz`).
+    pub client_id_hint: Option<String>,
+    pub games_total: i64,
+    pub games_with_art: i64,
+}
+
+fn build_status(app: &tauri::AppHandle, state: &AppState) -> std::result::Result<IgdbStatus, String> {
+    let games = state.db.list_games().map_err(e)?;
+    let with_art = games.iter().filter(|g| g.art_path.is_some()).count() as i64;
+    let from_env = std::env::var("TWITCH_CLIENT_ID").is_ok()
+        && std::env::var("TWITCH_CLIENT_SECRET").is_ok();
+    Ok(IgdbStatus {
+        configured: crate::config::credentials(app).is_some(),
+        from_env,
+        client_id_hint: crate::config::client_id_hint(app),
+        games_total: games.len() as i64,
+        games_with_art: with_art,
+    })
+}
+
+#[tauri::command]
+pub fn igdb_status(
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+) -> std::result::Result<IgdbStatus, String> {
+    build_status(&app, &state)
+}
+
+/// Validate and save Twitch/IGDB credentials, then kick off enrichment in the
+/// background. Validation actually calls IGDB's token endpoint so the user gets
+/// real "Connected ✓ / that didn't work" feedback rather than silent failure.
+#[tauri::command]
+pub async fn save_igdb_credentials(
+    app: tauri::AppHandle,
+    client_id: String,
+    client_secret: String,
+) -> std::result::Result<IgdbStatus, String> {
+    let client_id = client_id.trim().to_string();
+    let client_secret = client_secret.trim().to_string();
+    if client_id.is_empty() || client_secret.is_empty() {
+        return Err("Both Client ID and Client Secret are required.".into());
+    }
+
+    // Verify the credentials work before persisting (blocking HTTP off-thread).
+    let creds = thusfar_enrich::Credentials {
+        client_id: client_id.clone(),
+        client_secret: client_secret.clone(),
+    };
+    let check = tauri::async_runtime::spawn_blocking(move || thusfar_enrich::fetch_token(&creds))
+        .await
+        .map_err(|e| format!("validation task failed: {e}"))?;
+    if let Err(msg) = check {
+        return Err(format!(
+            "Couldn't connect to IGDB. Double-check the Client ID and Secret. ({msg})"
+        ));
+    }
+
+    crate::config::save(
+        &app,
+        &crate::config::Config {
+            twitch_client_id: client_id,
+            twitch_client_secret: client_secret,
+        },
+    )?;
+
+    // Start filling in art immediately, off the UI thread.
+    let bg = app.clone();
+    std::thread::spawn(move || {
+        crate::enrich::enrich_missing(&bg);
+    });
+
+    let state = app.state::<AppState>();
+    build_status(&app, &state)
+}
+
+/// Trigger an enrichment pass now (e.g. the "Refresh art" button). Returns how
+/// many covers were fetched.
+#[tauri::command]
+pub async fn enrich_now(app: tauri::AppHandle) -> std::result::Result<usize, String> {
+    tauri::async_runtime::spawn_blocking(move || crate::enrich::enrich_missing(&app))
+        .await
+        .map_err(|e| format!("enrichment task failed: {e}"))
+}
+
+/// Forget saved IGDB credentials (does not delete already-cached art).
+#[tauri::command]
+pub fn clear_igdb_credentials(
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+) -> std::result::Result<IgdbStatus, String> {
+    crate::config::save(&app, &crate::config::Config::default())?;
+    build_status(&app, &state)
+}
+
+/// Open a URL in the user's default browser (used for the Twitch dev-console
+/// link in settings). Restricted to http(s).
+#[tauri::command]
+pub fn open_external(url: String) -> std::result::Result<(), String> {
+    if !(url.starts_with("https://") || url.starts_with("http://")) {
+        return Err("only http(s) URLs are allowed".into());
+    }
+    std::process::Command::new("rundll32.exe")
+        .args(["url.dll,FileProtocolHandler", &url])
+        .spawn()
+        .map_err(|e| format!("could not open browser: {e}"))?;
+    Ok(())
+}

@@ -216,6 +216,49 @@ dialog menu { display: flex; justify-content: flex-end; gap: 8px; margin: 20px 0
 .foot-right { display: flex; align-items: center; gap: 12px; }
 .capture-hint { text-align: center; font-size: 11px; margin-top: 8px; }
 
+/* ============ settings / cover-art setup ============ */
+.icon-btn { padding: 8px 11px; font-size: 15px; line-height: 1; }
+
+.nudge {
+  display: flex; align-items: center; justify-content: space-between; gap: 16px;
+  background: linear-gradient(90deg, rgba(124,156,255,.14), rgba(157,124,255,.06));
+  border: 1px solid var(--line-2); border-radius: 12px; padding: 13px 16px; margin-bottom: 18px;
+}
+.nudge-text { display: flex; flex-direction: column; gap: 2px; font-size: 13px; }
+.nudge-text strong { font-size: 13.5px; }
+.nudge-text span { color: var(--muted); }
+.nudge-actions { display: flex; gap: 8px; flex: none; }
+
+.settings-head { display: flex; align-items: center; justify-content: space-between; }
+.settings-head h3 { margin: 0; }
+.settings-head .icon-btn { padding: 4px 9px; }
+
+.settings-status { margin-top: 6px; }
+.status-line { display: flex; align-items: center; gap: 9px; font-size: 14px; margin-bottom: 12px; }
+.status-dot { width: 9px; height: 9px; border-radius: 50%; background: var(--muted); }
+.status-dot.good { background: var(--good); box-shadow: 0 0 8px var(--good); }
+
+.art-progress { height: 7px; background: var(--panel-2); border-radius: 20px; overflow: hidden; }
+.art-bar-fill { height: 100%; width: 0%; background: linear-gradient(90deg, var(--accent), var(--accent-2));
+  border-radius: 20px; transition: width .4s ease; }
+#art-count { font-size: 12.5px; margin-top: 7px; }
+
+.settings-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 16px; }
+
+.setup-steps { margin: 14px 0 4px; padding-left: 20px; display: flex; flex-direction: column; gap: 9px;
+  font-size: 13px; color: var(--text); line-height: 1.5; }
+.setup-steps li { padding-left: 3px; }
+.setup-steps em { color: var(--accent); font-style: normal; font-weight: 600; }
+.setup-steps code { background: var(--panel-2); border: 1px solid var(--line-2); border-radius: 5px;
+  padding: 1px 6px; font-size: 12px; }
+.setup-steps li > div { margin-top: 7px; }
+
+.settings-msg { font-size: 12.5px; margin: 14px 0 0; min-height: 1.1em; color: var(--muted); }
+.settings-msg.ok { color: var(--good); }
+.settings-msg.err { color: #ff9a9a; }
+
+#dialog-settings { width: min(520px, 94vw); }
+
 /* Narrow windows: stack recap hero + collapse session columns */
 @media (max-width: 720px) {
   .recap-hero { flex-direction: column; }

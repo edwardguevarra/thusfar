@@ -306,17 +306,140 @@ $("dialog-log").addEventListener("close", async function () {
 $("recap-back").addEventListener("click", showLibrary);
 $("brand-home").addEventListener("click", showLibrary);
 
+// --- cover-art settings (IGDB, §13) ----------------------------------------
+
+let igdbStatus = null;
+const TWITCH_URL = "https://dev.twitch.tv/console/apps";
+
+async function loadIgdbStatus() {
+  try {
+    igdbStatus = await invoke("igdb_status");
+  } catch { igdbStatus = null; }
+  paintNudge();
+  return igdbStatus;
+}
+
+function paintNudge() {
+  const nudge = $("art-nudge");
+  const dismissed = localStorage.getItem("artNudgeDismissed") === "1";
+  const show = igdbStatus && !igdbStatus.configured && igdbStatus.games_total > 0 && !dismissed;
+  nudge.classList.toggle("hidden", !show);
+}
+
+function renderSettings() {
+  const s = igdbStatus || { configured: false, from_env: false, games_total: 0, games_with_art: 0 };
+  const connected = $("settings-connected"), env = $("settings-env"), setup = $("settings-setup");
+  connected.classList.add("hidden"); env.classList.add("hidden"); setup.classList.add("hidden");
+
+  if (s.from_env) {
+    env.classList.remove("hidden");
+  } else if (s.configured) {
+    connected.classList.remove("hidden");
+    $("connected-text").textContent = s.client_id_hint ? `Connected (key ${s.client_id_hint})` : "Connected";
+    const pct = s.games_total ? Math.round((s.games_with_art / s.games_total) * 100) : 0;
+    $("art-bar").style.width = pct + "%";
+    $("art-count").textContent = `${s.games_with_art} of ${s.games_total} games have art`;
+  } else {
+    setup.classList.remove("hidden");
+    $("btn-cancel-setup").classList.add("hidden");
+  }
+}
+
+function openSettings() {
+  $("settings-msg").textContent = "";
+  loadIgdbStatus().then(() => {
+    renderSettings();
+    $("dialog-settings").showModal();
+  });
+}
+
+$("btn-settings").addEventListener("click", openSettings);
+$("nudge-setup").addEventListener("click", openSettings);
+$("nudge-dismiss").addEventListener("click", () => {
+  localStorage.setItem("artNudgeDismissed", "1");
+  paintNudge();
+});
+
+$("btn-open-twitch").addEventListener("click", () =>
+  invoke("open_external", { url: TWITCH_URL }).catch((e) => toast(String(e), "err"))
+);
+
+$("btn-change-creds").addEventListener("click", () => {
+  $("settings-connected").classList.add("hidden");
+  $("settings-setup").classList.remove("hidden");
+  $("btn-cancel-setup").classList.remove("hidden");
+  $("in-client-id").value = "";
+  $("in-client-secret").value = "";
+});
+
+$("btn-cancel-setup").addEventListener("click", () => { renderSettings(); $("settings-msg").textContent = ""; });
+
+$("btn-connect").addEventListener("click", async () => {
+  const client_id = $("in-client-id").value.trim();
+  const client_secret = $("in-client-secret").value.trim();
+  const msg = $("settings-msg");
+  if (!client_id || !client_secret) { msg.className = "settings-msg err"; msg.textContent = "Enter both the Client ID and Client Secret."; return; }
+  const btn = $("btn-connect");
+  btn.disabled = true; const old = btn.textContent; btn.textContent = "Connecting…";
+  msg.className = "settings-msg"; msg.textContent = "Validating with IGDB…";
+  try {
+    igdbStatus = await invoke("save_igdb_credentials", { clientId: client_id, clientSecret: client_secret });
+    msg.className = "settings-msg ok"; msg.textContent = "Connected — fetching cover art…";
+    renderSettings();
+    paintNudge();
+    toast("Cover art connected — filling in…", "ok");
+    await loadLibrary();
+  } catch (err) {
+    msg.className = "settings-msg err"; msg.textContent = String(err);
+  } finally {
+    btn.disabled = false; btn.textContent = old;
+  }
+});
+
+async function refreshArt() {
+  const ids = ["btn-refresh-art", "btn-refresh-art-env"];
+  ids.forEach((i) => { const b = $(i); if (b) b.disabled = true; });
+  toast("Fetching cover art…");
+  try {
+    const n = await invoke("enrich_now");
+    toast(n > 0 ? `Added art for ${n} game${n === 1 ? "" : "s"}.` : "No new art found.", "ok");
+    await loadIgdbStatus(); renderSettings(); await loadLibrary();
+  } catch (err) {
+    toast(String(err), "err");
+  } finally {
+    ids.forEach((i) => { const b = $(i); if (b) b.disabled = false; });
+  }
+}
+$("btn-refresh-art").addEventListener("click", refreshArt);
+$("btn-refresh-art-env").addEventListener("click", refreshArt);
+
+$("btn-disconnect").addEventListener("click", async () => {
+  try {
+    igdbStatus = await invoke("clear_igdb_credentials");
+    renderSettings(); paintNudge();
+    toast("Disconnected. Cached art is kept.", "ok");
+  } catch (err) { toast(String(err), "err"); }
+});
+
 // --- live updates ----------------------------------------------------------
 
-// The capture window emits this after a prompt is answered; refresh what's shown.
-listen("library:refresh", async () => {
-  await loadLibrary();
-  if (currentGameId != null) await renderRecap(currentGameId);
+// Coalesce the burst of refreshes that enrichment emits (one per cover) so the
+// grid re-renders smoothly rather than thrashing.
+let refreshTimer = null;
+listen("library:refresh", () => {
+  clearTimeout(refreshTimer);
+  refreshTimer = setTimeout(async () => {
+    await loadLibrary();
+    if (currentGameId != null) await renderRecap(currentGameId);
+    await loadIgdbStatus();
+    if ($("dialog-settings").open) renderSettings();
+  }, 350);
 });
 
 // Refresh on focus so background watcher/enrichment changes show up.
 window.addEventListener("focus", () => {
   loadLibrary().then(() => { if (currentGameId != null) renderRecap(currentGameId); });
+  loadIgdbStatus();
 });
 
 // --- boot ------------------------------------------------------------------
@@ -327,4 +450,5 @@ window.addEventListener("focus", () => {
     paintWatching(h.watching);
   } catch {}
   await loadLibrary();
+  await loadIgdbStatus();
 })();

@@ -1,6 +1,6 @@
 [package]
 name = "thusfar"
-version = "0.1.0"
+version = "0.1.1"
 description = "Thusfar — Where was I? Capture-on-exit recaps for your paused games."
 authors = ["Thusfar"]
 edition = "2021"

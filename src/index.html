@@ -23,6 +23,7 @@
         <button id="btn-refresh-steam" class="ghost">Refresh Steam</button>
         <button id="btn-log" class="ghost">Log a session</button>
         <button id="btn-add-game">+ Add game</button>
+        <button id="btn-settings" class="ghost icon-btn" title="Settings">⚙</button>
       </div>
     </header>
 
@@ -32,6 +33,18 @@
         <h2>Your games</h2>
         <span id="lib-meta" class="muted"></span>
       </div>
+
+      <div id="art-nudge" class="nudge hidden">
+        <div class="nudge-text">
+          <strong>Add cover art</strong>
+          <span id="nudge-sub">Connect a free IGDB key to fill in game covers.</span>
+        </div>
+        <div class="nudge-actions">
+          <button id="nudge-setup">Set up cover art</button>
+          <button id="nudge-dismiss" class="ghost">Not now</button>
+        </div>
+      </div>
+
       <div id="games-grid" class="games-grid"></div>
       <div id="empty-library" class="empty-state hidden">
         <div class="empty-art">◖</div>
@@ -113,6 +126,76 @@
           <button value="cancel" class="ghost" type="submit" formnovalidate>Cancel</button>
           <button value="save" id="log-save" type="submit">Save session</button>
         </menu>
+      </form>
+    </dialog>
+
+    <!-- ===================== SETTINGS DIALOG ===================== -->
+    <dialog id="dialog-settings">
+      <form method="dialog" id="settings-form">
+        <div class="settings-head">
+          <h3>Cover art</h3>
+          <button value="close" class="icon-btn ghost" type="submit" formnovalidate title="Close">✕</button>
+        </div>
+        <p class="hint">
+          Thusfar pulls cover art from <strong>IGDB</strong> (owned by Twitch).
+          It's free — you just create a Twitch developer app for API access. Your
+          key is stored locally and only ever sent to Twitch/IGDB.
+        </p>
+
+        <!-- Connected state -->
+        <div id="settings-connected" class="settings-status hidden">
+          <div class="status-line">
+            <span class="status-dot good"></span>
+            <span id="connected-text">Connected</span>
+          </div>
+          <div class="art-progress"><div id="art-bar" class="art-bar-fill"></div></div>
+          <div id="art-count" class="muted"></div>
+          <div class="settings-actions">
+            <button id="btn-refresh-art" type="button">Refresh art now</button>
+            <button id="btn-change-creds" type="button" class="ghost">Change key</button>
+            <button id="btn-disconnect" type="button" class="ghost">Disconnect</button>
+          </div>
+        </div>
+
+        <!-- Env-configured (read-only) -->
+        <div id="settings-env" class="settings-status hidden">
+          <div class="status-line"><span class="status-dot good"></span>
+            <span>Configured via environment variables.</span></div>
+          <div class="settings-actions">
+            <button id="btn-refresh-art-env" type="button">Refresh art now</button>
+          </div>
+        </div>
+
+        <!-- Setup form -->
+        <div id="settings-setup" class="hidden">
+          <ol class="setup-steps">
+            <li>
+              Open the Twitch developer console and click
+              <em>Register Your Application</em>.
+              <div><button id="btn-open-twitch" type="button" class="ghost">Open dev.twitch.tv →</button></div>
+            </li>
+            <li>Set <strong>OAuth Redirect URL</strong> to <code>http://localhost</code>,
+              category <em>Application Integration</em>, client type <em>Confidential</em>.</li>
+            <li>Copy the <strong>Client ID</strong>, then click
+              <em>New Secret</em> and copy the <strong>Client Secret</strong>.</li>
+            <li>Paste them here:</li>
+          </ol>
+
+          <label>Client ID
+            <input id="in-client-id" type="text" autocomplete="off" spellcheck="false"
+                   placeholder="e.g. abc123def456…" />
+          </label>
+          <label>Client Secret
+            <input id="in-client-secret" type="password" autocomplete="off"
+                   placeholder="kept private, stored locally" />
+          </label>
+
+          <div id="settings-msg" class="settings-msg"></div>
+          <div class="settings-actions">
+            <button id="btn-connect" type="button">Save &amp; connect</button>
+            <button id="btn-cancel-setup" type="button" class="ghost hidden">Cancel</button>
+          </div>
+        </div>
       </form>
     </dialog>
 

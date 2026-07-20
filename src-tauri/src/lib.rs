@@ -7,6 +7,7 @@
 
 pub mod capture;
 pub mod commands;
+pub mod config;
 pub mod enrich;
 pub mod steam_sync;
 pub mod tray;
@@ -129,6 +130,11 @@ pub fn run() {
             commands::set_watching,
             commands::refresh_steam_library,
             commands::game_detail,
+            commands::igdb_status,
+            commands::save_igdb_credentials,
+            commands::enrich_now,
+            commands::clear_igdb_credentials,
+            commands::open_external,
             capture::capture_current,
             capture::capture_submit,
         ])

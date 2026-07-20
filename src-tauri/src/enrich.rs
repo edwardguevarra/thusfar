@@ -10,45 +10,15 @@
 use std::path::PathBuf;
 use std::time::Duration;
 
-use tauri::{AppHandle, Manager};
+use tauri::{AppHandle, Emitter, Manager};
 
-use thusfar_enrich::{cover_url, download, fetch_token, resolve_cover, Credentials};
+use thusfar_enrich::{cover_url, download, fetch_token, resolve_cover};
 
-use crate::AppState;
+use crate::{config, AppState};
 
 /// Cap per pass so a large first-run library trickles in politely rather than
 /// hammering IGDB (rate limit ~4 req/s; we also space requests out below).
-const MAX_PER_PASS: usize = 25;
-
-/// Load Twitch/IGDB credentials from the environment or the app-data
-/// `config.json` (`{ "twitch_client_id": "...", "twitch_client_secret": "..." }`).
-/// Returns `None` when unconfigured — enrichment then no-ops.
-fn load_credentials(app: &AppHandle) -> Option<Credentials> {
-    if let (Ok(id), Ok(secret)) = (
-        std::env::var("TWITCH_CLIENT_ID"),
-        std::env::var("TWITCH_CLIENT_SECRET"),
-    ) {
-        if !id.is_empty() && !secret.is_empty() {
-            return Some(Credentials {
-                client_id: id,
-                client_secret: secret,
-            });
-        }
-    }
-
-    let dir = app.path().app_data_dir().ok()?;
-    let text = std::fs::read_to_string(dir.join("config.json")).ok()?;
-    let v: serde_json::Value = serde_json::from_str(&text).ok()?;
-    let id = v.get("twitch_client_id")?.as_str()?.trim().to_string();
-    let secret = v.get("twitch_client_secret")?.as_str()?.trim().to_string();
-    if id.is_empty() || secret.is_empty() {
-        return None;
-    }
-    Some(Credentials {
-        client_id: id,
-        client_secret: secret,
-    })
-}
+const MAX_PER_PASS: usize = 40;
 
 fn art_dir(app: &AppHandle) -> Option<PathBuf> {
     let dir = app.path().app_data_dir().ok()?.join("art");
@@ -56,12 +26,13 @@ fn art_dir(app: &AppHandle) -> Option<PathBuf> {
     Some(dir)
 }
 
-/// Resolve and cache cover art for games currently missing it. Safe to call
-/// repeatedly — games with art are excluded by the query, so it converges and
-/// then does almost nothing.
-pub fn enrich_missing(app: &AppHandle) {
-    let Some(creds) = load_credentials(app) else {
-        return; // unconfigured — silent no-op (§13)
+/// Resolve and cache cover art for games currently missing it. Returns how many
+/// covers were fetched this pass. Emits `library:refresh` as art lands so the UI
+/// fills in progressively. Safe to call repeatedly — games with art are excluded
+/// by the query, so it converges and then does almost nothing.
+pub fn enrich_missing(app: &AppHandle) -> usize {
+    let Some(creds) = config::credentials(app) else {
+        return 0; // unconfigured — silent no-op (§13)
     };
 
     let state = app.state::<AppState>();
@@ -69,24 +40,25 @@ pub fn enrich_missing(app: &AppHandle) {
         Ok(m) => m,
         Err(e) => {
             eprintln!("[thusfar] enrich: games_missing_art failed: {e}");
-            return;
+            return 0;
         }
     };
     if missing.is_empty() {
-        return;
+        return 0;
     }
 
     let token = match fetch_token(&creds) {
         Ok(t) => t,
         Err(e) => {
             eprintln!("[thusfar] enrich: IGDB token failed ({e}); skipping this pass.");
-            return;
+            return 0;
         }
     };
     let Some(dir) = art_dir(app) else {
-        return;
+        return 0;
     };
 
+    let mut fetched = 0;
     for game in missing.into_iter().take(MAX_PER_PASS) {
         match resolve_cover(&creds, &token, &game.name) {
             Ok(Some(cover)) => match download(&cover_url(&cover.image_id)) {
@@ -99,6 +71,9 @@ pub fn enrich_missing(app: &AppHandle) {
                             state
                                 .db
                                 .set_enrichment(game.id, Some(cover.igdb_id), dest.to_str());
+                        fetched += 1;
+                        // Progressive fill-in: nudge the UI to re-render this card.
+                        let _ = app.emit("library:refresh", ());
                     }
                 }
                 Err(e) => eprintln!("[thusfar] enrich: download {}: {e}", game.name),
@@ -107,6 +82,7 @@ pub fn enrich_missing(app: &AppHandle) {
             Err(e) => eprintln!("[thusfar] enrich: resolve {}: {e}", game.name),
         }
         // Space out requests to stay well under IGDB's rate limit.
-        std::thread::sleep(Duration::from_millis(300));
+        std::thread::sleep(Duration::from_millis(250));
     }
+    fetched
 }
