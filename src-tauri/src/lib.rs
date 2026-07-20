@@ -49,6 +49,13 @@ fn db_path(app: &tauri::AppHandle) -> tauri::Result<std::path::PathBuf> {
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
+        // Single instance MUST be the first plugin (§14: exactly one always-on
+        // tray app). If the app is already running, a second launch — a manual
+        // double-click, or the login autostart racing an open window — hands off
+        // here and exits; the running instance just surfaces its window.
+        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
+            tray::show_main_window(app);
+        }))
         // Autostart-on-login (§14). LaunchAgent arg is macOS-only; on Windows this
         // registers a Run key. We enable it in `setup` on first run.
         .plugin(tauri_plugin_autostart::init(
